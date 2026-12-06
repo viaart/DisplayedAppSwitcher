@@ -49,13 +49,22 @@ public static class ZoomMeetingWindows {
     var withoutPanel = new List<IntPtr>();
     var anyWithPanel = false;
     foreach (var hWnd in MeetingWindows()) {
-      if (Win32Helpers.FindChildWindowRecursive(hWnd, ControlPanelClassName, null, ControlPanelSearchDepth)) {
+      if (HasControlPanel(hWnd)) {
         anyWithPanel = true;
       } else {
         withoutPanel.Add(hWnd);
       }
     }
     return anyWithPanel ? withoutPanel : new List<IntPtr>();
+  }
+
+  /// <summary>
+  /// Whether the window owns Zoom's control panel, which only the meeting control window
+  /// does. A window without one is not necessarily the secondary window: the control
+  /// window is without its panel while Zoom builds it.
+  /// </summary>
+  public static bool HasControlPanel(IntPtr hWnd) {
+    return Win32Helpers.FindChildWindowRecursive(hWnd, ControlPanelClassName, null, ControlPanelSearchDepth);
   }
 
   private static List<IntPtr> MeetingWindows() {

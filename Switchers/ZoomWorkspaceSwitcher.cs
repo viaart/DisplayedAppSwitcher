@@ -18,11 +18,25 @@ public class ZoomWorkspaceSwitcher : ISwitcher {
       var panel_hWnd = PInvoke.FindWindowEx(new Windows.Win32.Foundation.HWND(info.hWnd),
         zeroHWND,
         null as string, "ContentRightPanel");
-      if (panel_hWnd.IsNull) {
-        // The one without the right panel should be ours
-        return true;
+      if (!panel_hWnd.IsNull) {
+        return false;
       }
-      return false;
+
+      // The one without the right panel should be ours. In Zoom 7.2.5 neither window
+      // has that panel, so both get this far, and F10 before a meeting showed both: the
+      // secondary window and the one that becomes the meeting controls.
+      //
+      // The control window is recognised by its control panel once Zoom has given it
+      // one, and is then not shown. Until then the two cannot be told apart and both are
+      // still shown, as before.
+      //
+      // Hiding stays as it was and takes both. They are hidden already before a meeting,
+      // so hiding them again changes nothing, and a window F10 showed while the two
+      // could not be told apart can always be hidden again.
+      if (purpose == Purpose.Show && ZoomMeetingWindows.HasControlPanel(info.hWnd)) {
+        return false;
+      }
+      return true;
     }
 
     // Case 2: Zoom Meeting secondary window (during active meeting)

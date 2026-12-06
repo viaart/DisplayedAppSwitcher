@@ -19,5 +19,8 @@
     <Setting Name="UpdatePostponedUntil" Type="System.DateTime" Scope="User">
       <Value Profile="(Default)">0001-01-01T00:00:00</Value>
     </Setting>
+    <Setting Name="UpgradeRequired" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">True</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

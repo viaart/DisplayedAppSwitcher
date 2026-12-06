@@ -109,12 +109,24 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
   }
 
   /// <summary>
-  /// Treats the currently visible secondary window as already handled.
-  /// Called when the user switches the option on so that a window they are
-  /// looking at right now does not disappear from under them.
+  /// Remembers the secondary window that is on screen right now as one the user asked
+  /// for, so the watcher leaves it alone while Zoom is the selected application.
+  /// Called after a switch to Zoom, and when the user switches the option on.
+  ///
+  /// It only matters while Zoom is selected. While JW Library is selected the
+  /// remembered window is ignored and every appearance is hidden, so switching the
+  /// option on then does hide a secondary window that is on screen.
+  ///
+  /// When no secondary window is on screen, the one remembered before is kept. It used
+  /// to be forgotten, so switching the option on at a moment when the window F10 had
+  /// shown was not visible made that window count as new when it came back: it was
+  /// hidden and JW Library was brought up, although the user had asked for Zoom.
   /// </summary>
   public void SeedFromCurrentState() {
-    lastHandledWindow = FindVisibleSecondaryMeetingWindow();
+    var visible = FindVisibleSecondaryMeetingWindow();
+    if (visible != IntPtr.Zero) {
+      lastHandledWindow = visible;
+    }
   }
 
   private void OnTick(object? sender, EventArgs e) {

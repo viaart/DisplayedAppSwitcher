@@ -101,7 +101,8 @@ public partial class SettingsForm : Form {
     };
     icon.CheckUpdateClick += CheckForUpdatesEvent(true);
     icon.AutoHideEnabled += (_, _) => {
-      // While Zoom is selected, leave the window the user is looking at alone. While
+      // While Zoom is selected, leave the window the user is looking at alone. If it is
+      // not on screen at this moment, the window F10 showed stays remembered. While
       // JW Library is selected this has no effect: the secondary window is hidden
       // whenever it is on screen, which is the point of switching the option on.
       zoomSecondaryWindowWatcher?.SeedFromCurrentState();

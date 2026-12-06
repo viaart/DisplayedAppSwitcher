@@ -122,14 +122,63 @@ public static class SettingsManager {
         lock (_lockObject) {
             try {
                 Settings.Default.Reset();
+                // Reset puts UpgradeRequired back to true. Left like that, the next start
+                // would copy the previous version's values over whatever the user has
+                // chosen since this reset.
+                Settings.Default.UpgradeRequired = false;
                 SaveSettings();
             } catch (System.Configuration.ConfigurationErrorsException) {
                 // If reset fails, manually set known defaults
                 Settings.Default.AutoPositionZoomWindow = true;
                 Settings.Default.AutoHideZoomSecondaryWindow = true;
                 Settings.Default.AutoRestoreJWLibrarySecondaryWindow = true;
+                Settings.Default.UpgradeRequired = false;
             }
         }
+    }
+
+    /// <summary>
+    /// Carries the user's option choices over from the previous version, the first time
+    /// a new version starts.
+    ///
+    /// The settings file lives in a folder named after the version, so a new version
+    /// starts with no file of its own. Without this every update put the three options
+    /// back to enabled, whatever the user had chosen.
+    ///
+    /// Only the options are carried over. Two values are deliberately left behind:
+    ///   - The Tips dismissal. The Tips window is meant to appear after every release,
+    ///     so "Do not show again" lasts until the next update, not for ever.
+    ///   - The update postponement. It belonged to the update that has now been
+    ///     installed, and would otherwise delay the check for the one after it.
+    ///
+    /// UpgradeRequired is true until this has run once for the current version. Upgrade
+    /// copies the values of the newest older version into this version's file; with no
+    /// older version it does nothing.
+    ///
+    /// Nothing is copied when this version already has a settings file. A file can
+    /// exist without the flag in it: one written by a build of the same version from
+    /// before this was added. Copying then put the older version's values over the
+    /// newer ones, which reset a dismissed Tips window the first time this was tried.
+    /// </summary>
+    private static void CarryOverFromPreviousVersion() {
+        if (!Settings.Default.UpgradeRequired) {
+            return;
+        }
+
+        if (IsFirstRun()) {
+            try {
+                Settings.Default.Upgrade();
+                Settings.Default.TipsLastDismissedRevision = 0;
+                Settings.Default.UpdatePostponedUntil = DateTime.MinValue;
+            } catch (System.Configuration.ConfigurationErrorsException) {
+                // The previous version's file cannot be read. This version starts from
+                // the defaults, and the flag below stops the attempt being repeated on
+                // every start.
+            }
+        }
+
+        Settings.Default.UpgradeRequired = false;
+        SaveSettings();
     }
     
     /// <summary>
@@ -139,6 +188,9 @@ public static class SettingsManager {
     public static void InitializeSettings() {
         lock (_lockObject) {
             try {
+                // First, so that everything below sees the user's own values.
+                CarryOverFromPreviousVersion();
+
                 // Check if this is the first run or settings need upgrade
                 if (Settings.Default.AutoPositionZoomWindow == false && IsFirstRun()) {
                     // This might be a fresh install, set default to true
@@ -172,13 +224,14 @@ public static class SettingsManager {
     /// <summary>
     /// Which revision of the Tips content this build ships.
     ///
-    /// To show the Tips window again to everyone, including users who ticked
-    /// "Do not show again", increment this number. Nothing else needs renaming.
+    /// The Tips window is shown after every release, on purpose: the dismissal is not
+    /// carried over when updating (see CarryOverFromPreviousVersion), so "Do not show
+    /// again" lasts until the next update.
     ///
-    /// Dismissal is tracked against this rather than against the application version.
-    /// Keying on the version re-opens the window on every release, including patch
-    /// releases that changed nothing a user needs to read. Keying on a revision means
-    /// the window comes back exactly when the content actually changed.
+    /// Within one installed version, the dismissal is recorded as this number.
+    /// Incrementing it shows the window again to everyone who ticked "Do not show
+    /// again", without waiting for a version change, which matters for a build that
+    /// keeps its version, such as a local one. Nothing else needs renaming.
     ///
     /// History:
     ///   1  Auto-positioning

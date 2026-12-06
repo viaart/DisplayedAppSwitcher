@@ -117,29 +117,17 @@ Ideally, Zoom will eventually address the secondary window jumping issue, and JW
 
 * **Windows 10 (64bit) / 11 (64bit)**
 
-### JW Library
+### JW Library and Zoom Workspace
 
-| Version           | Displayed App Switcher |
-| ----------------- | ---------------------- |
-| 15.9.36 (893824)  | `v1.6.0`               |
-| 15.7.36 (795978)  | `v1.5.1`               |
-| 15.6.59 (749930)  | `v1.4.0`               |
-| 15.2.54 (588452)  | `v1.3.3`               |
-| 15.0.398 (536532) | `v1.3.2`               |
-| 14.3.45 (429479)  | `v1.3.1`               |
-| 13.1.58 (170209)  |                        |
-| 13.0.146 (157716) |                        |
-
-### Zoom Workspace
-
-| Version        | Displayed App Switcher |
-| -------------- | ---------------------- |
-| 7.1.8 (46825)  | `v1.6.0`               |
-| 7.0.2 (34412)  | `v1.5.1`               |
-| 6.7.2 (26346)  | `v1.4.0`               |
-| 6.3.11 (60501) | `v1.3.3`               |
-| 6.2.7 (49583)  | `v1.3.2`               |
-| 6.0.11 (39959) | `v1.3.1`               |
+| Displayed App Switcher | JW Library        | Zoom Workspace |
+| ---------------------- | ----------------- | -------------- |
+| `v1.7.2`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
+| `v1.6.0`               | 15.9.36 (893824)  | 7.1.8 (46825)  |
+| `v1.5.1`               | 15.7.36 (795978)  | 7.0.2 (34412)  |
+| `v1.4.0`               | 15.6.59 (749930)  | 6.7.2 (26346)  |
+| `v1.3.3`               | 15.2.54 (588452)  | 6.3.11 (60501) |
+| `v1.3.2`               | 15.0.398 (536532) | 6.2.7 (49583)  |
+| `v1.3.1`               | 14.3.45 (429479)  | 6.0.11 (39959) |
 
 ## TODO
 
@@ -156,6 +144,10 @@ The following things could be done to improve the tool:
 
 ## Changelog
 
+- v1.7.2
+  - Keep your **Options** choices when updating. Until now every update switched all three options back on. The Tips window still appears once after every update
+  - Pressing `F10` before a meeting starts now shows only Zoom's secondary window, and no longer also the window that becomes the meeting controls
+  - A Zoom window brought up with `F10` now stays up when **Auto-hide New Secondary Zoom Window** is switched on while that window is not on screen for a moment. Before, it was hidden the next time it appeared and JW Library was brought up instead
 - v1.7.1
   - Fix the secondary Zoom window coming back on the shared screen when a screen share stops, and staying there until `F9`. While JW Library is selected it is now hidden every time it appears; it only stays up after `F10`
   - Hide it the moment it appears, instead of at the next check up to half a second later

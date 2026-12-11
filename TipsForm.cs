@@ -88,15 +88,15 @@ public partial class TipsForm : Form {
              + "connection recovers, or Zoom restarts, and each rebuild puts the "
              + "secondary window back on the shared screen. It is now hidden "
              + "automatically, and JW Library is brought back at the same time, "
-             + "exactly as tapping F9 would do. A window you bring up yourself with "
+             + "as tapping F9 would do. A window you bring up yourself with "
              + "F10 stays up.\n\n", regular);
 
         Append("Auto-restore JW Library Secondary Window", bold);
         Append(" (since 1.7.0)\n", regular);
         Append("On some computers JW Library's secondary window minimizes itself when "
              + "a Zoom screen share starts or stops. During a meeting it is now "
-             + "brought back straight away, exactly as tapping F9 would do. Tapping "
-             + "F10 still switches to Zoom as usual.\n\n", regular);
+             + "brought back straight away, without taking the keyboard focus. "
+             + "Tapping F10 still switches to Zoom as usual.\n\n", regular);
 
         Append("All three options are enabled by default. Use the Options submenu on "
              + "the tray icon to change them.", regular);

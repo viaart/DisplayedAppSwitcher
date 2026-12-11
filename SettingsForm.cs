@@ -76,6 +76,8 @@ public partial class SettingsForm : Form {
     zoomSecondaryWindowWatcher = null;
     jwLibraryMinimizeWatcher?.Dispose();
     jwLibraryMinimizeWatcher = null;
+    autoRestoreRetryTimer?.Dispose();
+    autoRestoreRetryTimer = null;
     HotKeys.Unresister(Handle);
     base.OnClosing(e);
   }
@@ -130,11 +132,10 @@ public partial class SettingsForm : Form {
       // operator's focus away from whatever they are doing every time a share stops.
       HideOthers(switchers[AppType.JWLibrary]);
     } else {
-      // Run the same switch F9 performs. Hiding the Zoom window alone is not enough
-      // here: a switch to Zoom, or something else, has left the JW Library secondary
-      // window minimized, so it has to be restored too or the shared monitor is left
-      // showing the desktop.
-      BringToTop(AppType.JWLibrary, userInitiated: false);
+      // Hiding the Zoom window alone is not enough here: a switch to Zoom, or something
+      // else, has left the JW Library secondary window minimized, so it has to be
+      // brought back too or the shared monitor is left showing the desktop.
+      SwitchToJWLibraryQuietly();
     }
 
     var now = DateTime.UtcNow;
@@ -149,82 +150,119 @@ public partial class SettingsForm : Form {
 
   private JWLibraryMinimizeWatcher? jwLibraryMinimizeWatcher;
 
-  // Fight guard for auto-restoring. A minimize that follows one of our restores this
-  // closely means something is minimizing the window as fast as it comes back. After
-  // a few rounds of that, pause rather than flicker the shared screen. Separate share
-  // starts and stops are seconds apart and do not count.
-  //
-  // The pause ends when the user switches by hand, or after a minute. A fight lasts as
-  // long as a share is starting or stopping; without the time limit a later meeting
-  // could run with auto-restoring silently off if nobody touched a key.
-  private static readonly TimeSpan QuickReminimizeWindow = TimeSpan.FromSeconds(3);
-  private const int MaxQuickReminimizes = 3;
-  private static readonly TimeSpan AutoRestorePauseLength = TimeSpan.FromMinutes(1);
-  private DateTime lastAutoRestore = DateTime.MinValue;
-  private int quickReminimizeCount;
-  private bool autoRestorePaused;
-  private DateTime autoRestorePausedAt = DateTime.MinValue;
+  // Auto-restoring. The pacer decides when a restore may be made, so that the shared
+  // screen is neither left down nor flickered when something keeps minimizing JW
+  // Library; see JWLibraryRestorePacer. While it holds a restore back, the timer keeps
+  // asking, until JW Library is back up or is no longer wanted.
+  private const int AutoRestoreRetryCheckMilliseconds = 250;
+  private readonly JWLibraryRestorePacer autoRestorePacer = new();
+  private bool autoRestoreFightNotified;
+  private System.Windows.Forms.Timer? autoRestoreRetryTimer;
 
   private void StartJWLibraryMinimizeWatcher() {
+    autoRestoreRetryTimer = new System.Windows.Forms.Timer { Interval = AutoRestoreRetryCheckMilliseconds };
+    autoRestoreRetryTimer.Tick += (_, _) => RestoreMinimizedJWLibrary();
+
     jwLibraryMinimizeWatcher = new JWLibraryMinimizeWatcher(switchers[AppType.JWLibrary]);
-    jwLibraryMinimizeWatcher.SecondaryWindowMinimized += (_, _) => RestoreMinimizedJWLibrary();
+    jwLibraryMinimizeWatcher.SecondaryWindowMinimized += (_, _) => OnJWLibraryMinimized();
     jwLibraryMinimizeWatcher.Start();
   }
 
+  /// <summary>
+  /// JW Library's secondary window has just been minimized.
+  /// </summary>
+  private void OnJWLibraryMinimized() {
+    autoRestorePacer.NoteMinimized(DateTime.UtcNow);
+    if (!autoRestorePacer.IsFighting) {
+      autoRestoreFightNotified = false;
+    }
+    RestoreMinimizedJWLibrary();
+  }
+
+  /// <summary>
+  /// Brings JW Library's secondary window back if it is minimized and should not be.
+  /// Called when the window is minimized, and again by the retry timer while a restore
+  /// is being held back.
+  /// </summary>
   private void RestoreMinimizedJWLibrary() {
-    if (!SettingsManager.GetAutoRestoreJWLibrarySecondaryWindowEnabled()) {
-      return;
-    }
-
-    // Switching to Zoom minimizes JW Library on purpose. Only restore while JW Library
-    // is the application the user last asked for, by F9 or by auto-hiding.
-    if (lastSwitcherIndex != (int)AppType.JWLibrary) {
-      return;
-    }
-
+    // Switching to Zoom minimizes JW Library on purpose, so only restore while JW
+    // Library is the application the user last asked for, by F9 or by auto-hiding.
     // Outside a meeting nothing is being shared, and restoring would only get in the
     // user's way, for example after Win+D.
-    if (!ZoomMeetingWindows.IsMeetingInProgress()) {
+    if (!SettingsManager.GetAutoRestoreJWLibrarySecondaryWindowEnabled()
+        || lastSwitcherIndex != (int)AppType.JWLibrary
+        || !ZoomMeetingWindows.IsMeetingInProgress()
+        || !JWLibrarySwitcher.IsSecondaryWindowMinimized()) {
+      autoRestoreRetryTimer?.Stop();
       return;
     }
 
     var now = DateTime.UtcNow;
-    if (autoRestorePaused) {
-      if (now - autoRestorePausedAt < AutoRestorePauseLength) {
-        return;
-      }
-      ResetAutoRestoreGuard();
-    }
 
-    quickReminimizeCount = now - lastAutoRestore < QuickReminimizeWindow
-      ? quickReminimizeCount + 1
-      : 0;
-    if (quickReminimizeCount >= MaxQuickReminimizes) {
-      autoRestorePaused = true;
-      autoRestorePausedAt = now;
-      AutoHideNotificationForm.ShowNotification(
-        "JW Library secondary window keeps being minimized."
-        + "\r\nAutomatic restoring is paused for a minute."
-        + "\r\nTap F9 to bring it back.", 8_000);
+    // The share picker only matters once something is fighting the restores, so it is
+    // only looked for then.
+    bool sharePickerOpen = autoRestorePacer.IsFighting && ZoomMeetingWindows.IsSharePickerOpen();
+    if (!autoRestorePacer.MayRestore(now, sharePickerOpen)) {
+      if (!autoRestoreFightNotified) {
+        autoRestoreFightNotified = true;
+        AutoHideNotificationForm.ShowNotification(
+          "JW Library secondary window keeps being minimized."
+          + "\r\nIt will be brought back as soon as it can stay up."
+          + "\r\nTap F9 to bring it back now.", 8_000);
+      }
+      autoRestoreRetryTimer?.Start();
       return;
     }
-    lastAutoRestore = now;
 
-    // The same switch F9 performs, so the window comes back exactly as it does by hand.
-    BringToTop(AppType.JWLibrary, userInitiated: false);
+    autoRestoreRetryTimer?.Stop();
+    autoRestorePacer.NoteRestored(now);
 
-    AutoHideNotificationForm.ShowNotification(
-      "JW Library secondary window was minimized"
-      + "\r\nand has been restored by Displayed App Switcher.", 3_000);
+    SwitchToJWLibraryQuietly();
+
+    // While something is fighting the restores, the notice above stays up instead of
+    // being replaced on every attempt.
+    if (!autoRestorePacer.IsFighting) {
+      AutoHideNotificationForm.ShowNotification(
+        "JW Library secondary window was minimized"
+        + "\r\nand has been restored by Displayed App Switcher.", 3_000);
+    }
   }
 
   /// <summary>
   /// Clears the fight guard. Any switch the user makes by hand is a fresh start.
   /// </summary>
   private void ResetAutoRestoreGuard() {
-    autoRestorePaused = false;
-    quickReminimizeCount = 0;
-    lastAutoRestore = DateTime.MinValue;
+    autoRestoreRetryTimer?.Stop();
+    autoRestoreFightNotified = false;
+    autoRestorePacer.Reset();
+  }
+
+  /// <summary>
+  /// The switch to JW Library that this application makes on its own: after hiding a
+  /// Zoom window that appeared, or on finding JW Library minimized.
+  ///
+  /// It does what F9 does, bringing JW Library's secondary window back and hiding Zoom's,
+  /// except that JW Library's window is not made the active window. The keyboard focus
+  /// stays wherever the operator has it. That matters most while Zoom's share picker is
+  /// open: recorded with the F9 switch here, the restore took the focus away from the
+  /// picker in the middle of choosing what to share.
+  /// </summary>
+  private void SwitchToJWLibraryQuietly() {
+    var jwLibrary = switchers[AppType.JWLibrary];
+    lastSwitcherIndex = (int)AppType.JWLibrary;
+
+    // JW Library first, as in BringToTop: it is topmost and fills the shared monitor,
+    // so the audience sees it straight away, however long Zoom takes to hide.
+    foreach (var hWnd in Win32Helpers.GetTopLevelWindows()) {
+      if (jwLibrary.IsTheRightWindow(Win32Helpers.GetWindowInfo(hWnd), Purpose.Show)) {
+        JWLibrarySwitcher.ShowWithoutActivating(hWnd);
+      }
+    }
+    HideOthers(jwLibrary);
+
+    if (zoomSecondaryWindowWatcher != null) {
+      zoomSecondaryWindowWatcher.JWLibrarySelected = true;
+    }
   }
 
   private ManagementEventWatcher? powerEventWatcher;
@@ -344,23 +382,38 @@ CheckForNewReleaseAsync() {
   private int lastSwitcherIndex = 0;
 
   void DoSwitch(object? _, EventArgs __) {
-    lastSwitcherIndex = (lastSwitcherIndex + 1) % switchers.Count;
-    BringToTop((AppType)lastSwitcherIndex);
+    BringToTop((AppType)((lastSwitcherIndex + 1) % switchers.Count));
   }
 
+  /// <summary>
+  /// The switch the user asks for, with F9, F10, the toggle or the tray menu. The
+  /// switches this application makes on its own go through SwitchToJWLibraryQuietly.
+  /// </summary>
   /// <param name="appTypeIndex">Application to bring forward</param>
-  /// <param name="userInitiated">
-  /// False when the application switches on its own (auto-hiding, auto-restoring),
-  /// so that those switches do not count as the user taking over.
-  /// </param>
-  void BringToTop(AppType appTypeIndex, bool userInitiated = true) {
+  void BringToTop(AppType appTypeIndex) {
     ISwitcher switcher = switchers[appTypeIndex]; // Throws an exception if not found. We are fine with the early error discovery.
+
+    // Zoom has its meeting windows, but the secondary one cannot be picked out at this
+    // moment: Zoom is in the middle of building them, or its dual monitor mode is off.
+    // Going ahead would minimize JW Library and show nothing, leaving the shared screen
+    // on the desktop, and guessing is what used to bring up and move Zoom's control
+    // window. So nothing changes, the selection included, and F10 a moment later
+    // works once Zoom is ready.
+    if (appTypeIndex == AppType.Zoom
+        && ZoomMeetingWindows.AnyPresent()
+        && ZoomMeetingWindows.FindSecondaryWindows().Count == 0) {
+      AutoHideNotificationForm.ShowNotification(
+        "Zoom's secondary window is not available right now."
+        + "\r\nJW Library stays on the screen."
+        + "\r\nCheck that \"Use dual monitors\" is on in Zoom.", 5_000);
+      return;
+    }
+
     // And remember the last one in case it's called aside of switch
     lastSwitcherIndex = (int)appTypeIndex;
 
-    if (userInitiated) {
-      ResetAutoRestoreGuard();
-    }
+    // A switch made by hand is a fresh start for automatic restoring.
+    ResetAutoRestoreGuard();
 
     // Clear target monitor at the start of each switch to Zoom
     // This ensures fresh detection of JW Library's monitor location

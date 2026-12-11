@@ -48,7 +48,6 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
   // Held in a field so the delegate outlives the native hooks that call it.
   private readonly WINEVENTPROC winEventProc;
   private UnhookWinEventSafeHandle? showHook;
-  private UnhookWinEventSafeHandle? nameChangeHook;
   private SynchronizationContext? uiContext;
   private bool checkPending;
   private bool checking;
@@ -90,13 +89,15 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
     uiContext = SynchronizationContext.Current;
     timer.Start();
 
-    // Shown covers Zoom bringing a hidden window back, such as when a share stops.
-    // A title change covers a meeting starting, where the window is shown while still
-    // titled "Zoom Workplace" and only becomes "Zoom Meeting" afterwards.
+    // Shown covers Zoom bringing a window up: the secondary window when a meeting
+    // starts or a share stops, and the control panel when a meeting starts. The panel
+    // matters where Zoom shows the secondary window before the control window has its
+    // panel: that is the moment the two can first be told apart.
+    //
+    // Title changes are no longer listened to. The windows are recognised without
+    // their titles, so a title change tells nothing new.
     const uint flags = PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS;
     showHook ??= PInvoke.SetWinEventHook(PInvoke.EVENT_OBJECT_SHOW, PInvoke.EVENT_OBJECT_SHOW,
-      (SafeHandle?)null, winEventProc, 0, 0, flags);
-    nameChangeHook ??= PInvoke.SetWinEventHook(PInvoke.EVENT_OBJECT_NAMECHANGE, PInvoke.EVENT_OBJECT_NAMECHANGE,
       (SafeHandle?)null, winEventProc, 0, 0, flags);
   }
 
@@ -104,8 +105,6 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
     timer.Stop();
     showHook?.Dispose();
     showHook = null;
-    nameChangeHook?.Dispose();
-    nameChangeHook = null;
   }
 
   /// <summary>
@@ -140,7 +139,10 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
         return;
       }
       // Every window on the system arrives here; the class name is the cheap filter.
-      if (Win32Helpers.GetWindowInfo(hwnd).className != ZoomMeetingWindows.ClassName) {
+      // Two classes matter: Zoom's meeting windows, and the control panel inside one
+      // of them, whose arrival is what lets the two windows be told apart.
+      var className = Win32Helpers.GetWindowInfo(hwnd).className;
+      if (className != ZoomMeetingWindows.ClassName && className != ZoomMeetingWindows.ControlPanelClassName) {
         return;
       }
 
@@ -208,11 +210,11 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
   /// <summary>
   /// Finds the visible secondary Zoom meeting window, or IntPtr.Zero if there is none.
   ///
-  /// This deliberately does not match "Zoom Workplace" windows the way the switch does.
-  /// With no meeting running both of them look like the secondary window, and while a
-  /// meeting comes up both are briefly visible under that title. Waiting for the meeting
-  /// title, and for the control window to have its panel, means that by the time the
-  /// switch runs it matches only the secondary window.
+  /// The same rule the switch uses, so whatever is found here is exactly what the
+  /// switch then hides. It does not wait for a meeting title any more: Zoom shows the
+  /// secondary window up to most of a second before it retitles it (0.28s and 0.77s in
+  /// two recorded meeting starts), and the window is recognised as soon as the control
+  /// window has its panel, which on Zoom 7.2.5 is before the meeting starts.
   /// </summary>
   private static IntPtr FindVisibleSecondaryMeetingWindow() {
     foreach (var hWnd in ZoomMeetingWindows.FindSecondaryWindows()) {

@@ -5,53 +5,27 @@ using static System.Windows.Forms.VisualStyles.VisualStyleElement;
 namespace DisplayedAppSwitcher;
 public class ZoomWorkspaceSwitcher : ISwitcher {
   public bool IsTheRightWindow(SwitcherWindowInfo info, Purpose purpose) {
-    var zeroHWND = new Windows.Win32.Foundation.HWND(IntPtr.Zero);
-
-    // Case 1: Zoom Workplace window (non-meeting or before joining)
-    if (info.title == "Zoom Workplace" && info.className == "ConfMultiTabContentWndClass") {
-      // When the meeting is not running, there's two windows with the "Zoom Workplace" title
-      // that are running behind the scenes and simply "hidden".
-      //
-      // Since we are utilizing hiding, we need something else to figure out which one of them is our window.
-      //
-      // One of the windows has a "ContentRightPanel" and the other is not.
-      var panel_hWnd = PInvoke.FindWindowEx(new Windows.Win32.Foundation.HWND(info.hWnd),
-        zeroHWND,
-        null as string, "ContentRightPanel");
-      if (!panel_hWnd.IsNull) {
-        return false;
-      }
-
-      // The one without the right panel should be ours. In Zoom 7.2.5 neither window
-      // has that panel, so both get this far, and F10 before a meeting showed both: the
-      // secondary window and the one that becomes the meeting controls.
-      //
-      // The control window is recognised by its control panel once Zoom has given it
-      // one, and is then not shown. Until then the two cannot be told apart and both are
-      // still shown, as before.
-      //
-      // Hiding stays as it was and takes both. They are hidden already before a meeting,
-      // so hiding them again changes nothing, and a window F10 showed while the two
-      // could not be told apart can always be hidden again.
-      if (purpose == Purpose.Show && ZoomMeetingWindows.HasControlPanel(info.hWnd)) {
-        return false;
-      }
-      return true;
+    // Zoom's secondary (dual monitor) window, with or without a meeting running.
+    //
+    // The same rule answers for showing and for hiding, and it does not read the title,
+    // so a switch does the same thing whenever it is asked for: before a meeting, while
+    // one starts, during it, around a screen share and after it.
+    //
+    // The rule only ever names the window without the control panel, and only while the
+    // other window of the pair has its panel. While Zoom is still building the pair
+    // nothing is named, so nothing is shown, hidden or moved, and in particular never
+    // the meeting control window. See ZoomMeetingWindows.FindSecondaryWindows.
+    //
+    // Before, the two states had a rule each. With no meeting, both windows passed
+    // whenever they could not be told apart, so F10 then showed the control window too
+    // and auto-positioning moved it to the shared screen.
+    if (info.className != ZoomMeetingWindows.ClassName) {
+      return false;
     }
 
-    // Case 2: Zoom Meeting secondary window (during active meeting)
-    // This is the window without the control panel, used for screen sharing display.
-    // Only while the other meeting window has its panel: while Zoom is still building
-    // it, both lack one, and hiding "the one without a panel" would hide the meeting
-    // controls too. See ZoomMeetingWindows.FindSecondaryWindows.
-    if (info.title == ZoomMeetingWindows.MeetingTitle && info.className == ZoomMeetingWindows.ClassName) {
-      bool isSecondary = ZoomMeetingWindows.FindSecondaryWindows().Contains(info.hWnd);
-      System.Diagnostics.Debug.WriteLine($"ZoomWorkspaceSwitcher: Window 0x{info.hWnd:X} '{info.title}' isSecondary={isSecondary}");
-      return isSecondary;
-    }
-
-    return false;
-    // (styleFlags & Consts.WS_VISIBLE) != 0)
+    bool isSecondary = ZoomMeetingWindows.FindSecondaryWindows().Contains(info.hWnd);
+    System.Diagnostics.Debug.WriteLine($"ZoomWorkspaceSwitcher: Window 0x{info.hWnd:X} '{info.title}' isSecondary={isSecondary}");
+    return isSecondary;
   }
 
   public void SwitchTo(IntPtr hWnd) {

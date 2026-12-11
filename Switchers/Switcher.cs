@@ -62,30 +62,44 @@ public unsafe class Win32Helpers {
   /// <param name="maxDepth">Maximum depth of recursion (0 = check direct children only)</param>
   /// <returns>True if a matching child window was found</returns>
   public static bool FindChildWindowRecursive(IntPtr parent, string className, string? title, int maxDepth) {
+    return FindChildWindow(parent, className, title, maxDepth) != IntPtr.Zero;
+  }
+
+  /// <summary>
+  /// Recursively searches for a child window with the specified class name and optional
+  /// title, and returns its handle.
+  /// </summary>
+  /// <param name="parent">Parent window handle</param>
+  /// <param name="className">Class name to search for</param>
+  /// <param name="title">Window title to search for (optional)</param>
+  /// <param name="maxDepth">Maximum depth of recursion (0 = check direct children only)</param>
+  /// <returns>The first matching child window, or IntPtr.Zero if there is none</returns>
+  public static IntPtr FindChildWindow(IntPtr parent, string className, string? title, int maxDepth) {
     var zeroHWND = new Windows.Win32.Foundation.HWND(IntPtr.Zero);
     var parentHWND = new Windows.Win32.Foundation.HWND(parent);
 
     // Check direct children first
     var child = PInvoke.FindWindowEx(parentHWND, zeroHWND, className, title);
     if (child != IntPtr.Zero) {
-      return true;
+      return child;
     }
 
     // Stop if we've reached the maximum depth
     if (maxDepth <= 0) {
-      return false;
+      return IntPtr.Zero;
     }
 
     // Enumerate all children and search recursively
     var currentChild = PInvoke.FindWindowEx(parentHWND, zeroHWND, null as string, null as string);
     while (currentChild != IntPtr.Zero) {
-      if (FindChildWindowRecursive(currentChild, className, title, maxDepth - 1)) {
-        return true;
+      var found = FindChildWindow(currentChild, className, title, maxDepth - 1);
+      if (found != IntPtr.Zero) {
+        return found;
       }
       currentChild = PInvoke.FindWindowEx(parentHWND, currentChild, null as string, null as string);
     }
 
-    return false;
+    return IntPtr.Zero;
   }
 
   /// <summary>

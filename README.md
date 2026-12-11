@@ -63,7 +63,7 @@ To access Zoom settings, right-click the Zoom tray icon and select "Settings", o
 Under the "Meetings & webinars":
 
 - [x] "Use dual monitors"
-  > [!WARNING] If you don't enable dual monitors, pressing `F10` will reveal a blank window, a sign that the settings was not turned on. This tool is unnecessary if you don't use dual monitors, so make sure to turn it on.
+  > [!WARNING] If you don't enable dual monitors, pressing `F10` does nothing and a notification says that Zoom's secondary window is not available, a sign that the setting was not turned on. This tool is unnecessary if you don't use dual monitors, so make sure to turn it on.
 - "Enter full screen automatically":
   - [ ] Leave off if you are planning on using the Auto-Positioning feature
   - [x] Check on if you prefer to have the secondary Zoom window go full screen automatically when joining a meeting.
@@ -121,6 +121,7 @@ Ideally, Zoom will eventually address the secondary window jumping issue, and JW
 
 | Displayed App Switcher | JW Library        | Zoom Workspace |
 | ---------------------- | ----------------- | -------------- |
+| `v1.7.3`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
 | `v1.7.2`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
 | `v1.6.0`               | 15.9.36 (893824)  | 7.1.8 (46825)  |
 | `v1.5.1`               | 15.7.36 (795978)  | 7.0.2 (34412)  |
@@ -144,6 +145,12 @@ The following things could be done to improve the tool:
 
 ## Changelog
 
+- v1.7.3
+  - Tell Zoom's two windows apart by what they contain instead of by their titles. It now works in any Zoom language, and Zoom's main window, the one with the meeting controls, is never shown, hidden or moved
+  - `F10` gives the same result whenever it is pressed. Before a meeting it shows only the secondary Zoom window, and that window is no longer hidden when the meeting then starts. Before, `F10` at the wrong moment could bring up Zoom's main window and move it to the shared screen
+  - When Zoom's secondary window is not available, for example with "Use dual monitors" off, `F10` leaves JW Library on the screen and says so, instead of minimizing it
+  - Bringing JW Library back automatically no longer takes the keyboard focus, so it does not interrupt choosing what to share in Zoom
+  - Bring JW Library back when a screen share starts even if it kept being minimized while Zoom's share picker was open. Before, automatic restoring paused for a minute at exactly that point, and the share ran with JW Library minimized
 - v1.7.2
   - Keep your **Options** choices when updating. Until now every update switched all three options back on. The Tips window still appears once after every update
   - Pressing `F10` before a meeting starts now shows only Zoom's secondary window, and no longer also the window that becomes the meeting controls
@@ -218,14 +225,14 @@ Zoom does not keep one long-lived secondary window. It destroys and recreates it
 
 Zoom also brings back the secondary window it already has. In a real meeting it re-shows it on the shared screen every time a screen share stops.
 
-The auto-hide feature watches for both. Windows tells it the moment a Zoom meeting window appears, and as a backstop it also looks about twice a second. When the secondary window is on screen and should not be, it performs exactly the same switch as pressing `F9`, then shows a short notification.
+The auto-hide feature watches for both. Windows tells it the moment a Zoom meeting window appears, and as a backstop it also looks about twice a second. When the secondary window is on screen and should not be, it makes the same switch as pressing `F9`, then shows a short notification.
 
-Running the full switch matters. Pressing `F10` to move to Zoom minimizes JW Library's secondary window, so simply hiding the Zoom window would leave the shared monitor showing the desktop. Instead the tool hides Zoom's secondary window and brings JW Library's secondary window back at the same time, exactly as `F9` does.
+Running the full switch matters. Pressing `F10` to move to Zoom minimizes JW Library's secondary window, so simply hiding the Zoom window would leave the shared monitor showing the desktop. Instead the tool hides Zoom's secondary window and brings JW Library's secondary window back at the same time, as `F9` does. The one difference from `F9` is that the keyboard focus stays where you have it.
 
 Two more details are worth knowing:
 
 1. The secondary Zoom window only appears when you press `F10`. While JW Library is selected, every appearance is hidden, even when it is the same window coming back. After `F10` the tool remembers the window you brought up and leaves it alone, so the feature never fights your own switching; only a newly created window, after a reconnect or a Zoom restart, is hidden then.
-2. Only genuine meeting windows are touched. While Zoom is starting a meeting there is a brief moment where its two windows cannot yet be told apart, and acting during it would hide the Zoom controls as well. The tool waits for that moment to pass.
+2. Zoom's main window, the one with the meeting controls, is never touched. The tool tells Zoom's two windows apart by what they contain, not by their titles, so it works in any Zoom language and at any moment: before a meeting, during it and around a screen share. While Zoom is building its windows there is a brief moment where the two cannot yet be told apart; nothing is shown, hidden or moved until that moment has passed.
 
 The notification never appears on the monitor that shows JW Library's secondary window, since that is the monitor being shared.
 
@@ -233,13 +240,13 @@ The notification never appears on the monitor that shows JW Library's secondary 
 
 On some computers JW Library's secondary window minimizes itself when a Zoom screen share starts, and sometimes again when it stops, leaving the shared monitor showing the desktop until someone taps `F9`. It does not happen on every computer, and it is not caused by this tool: the only time this tool minimizes JW Library is when you switch to Zoom.
 
-The auto-restore feature asks Windows to report every window that gets minimized. When JW Library's secondary window is one of them, the tool waits a tenth of a second, checks the window is still down, and then performs exactly the same switch as pressing `F9`, followed by a short notification.
+The auto-restore feature asks Windows to report every window that gets minimized. When JW Library's secondary window is one of them, the tool waits a tenth of a second, checks the window is still down, and then brings it back and hides Zoom's secondary window, as `F9` does, followed by a short notification. Unlike `F9` it does not take the keyboard focus, so it does not interrupt you while you are choosing what to share in Zoom.
 
 It only acts when all of these are true:
 
 1. JW Library is the selected app, meaning your last switch was `F9` (or an automatic hide of Zoom). Pressing `F10` minimizes JW Library on purpose, and that is left alone.
 2. A Zoom meeting is in progress. Outside a meeting nothing is being shared, so minimizing JW Library, for example with `Win+D`, works as normal.
-3. It is not fighting something. If the window is minimized again within a few seconds of being restored, three times in a row, the tool pauses for a minute and shows a notification instead of flickering the shared screen. Tapping `F9` or `F10` starts it afresh straight away.
+3. It is not fighting something. If the window is minimized again within a few seconds of being restored, three times in a row, the tool stops bringing it back at once, so the shared screen does not flicker, and shows a notification. It then waits until Zoom's share picker has closed, and a couple of seconds since its last try, and brings the window back again; it keeps doing that until the window stays up. Tapping `F9` or `F10` starts it afresh straight away.
 
 > [!NOTE] The window cannot be made truly unminimizable. Windows lets any program minimize any window, and refusing it would mean injecting code into a Windows system process that hosts JW Library's windows. Restoring it the moment it is minimized is the safe equivalent.
 

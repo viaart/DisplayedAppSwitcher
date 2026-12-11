@@ -27,6 +27,28 @@ public class JWLibrarySwitcher : ISwitcher {
     return !h.IsNull && PInvoke.IsWindowVisible(h) && !PInvoke.IsIconic(h);
   }
 
+  /// <summary>
+  /// Whether JW Library's secondary window exists and is minimized.
+  /// </summary>
+  public static bool IsSecondaryWindowMinimized() {
+    var h = new Windows.Win32.Foundation.HWND(FindSecondaryWindow());
+    return !h.IsNull && PInvoke.IsIconic(h);
+  }
+
+  /// <summary>
+  /// Brings the window back on screen without making it the active window, so the
+  /// keyboard focus stays where it is. Used for the switches this application makes on
+  /// its own; F9 uses SwitchTo.
+  ///
+  /// The window is topmost, so it still ends up in front of everything else on its
+  /// monitor. Measured on JW Library 15.10.9: a minimized second display came back
+  /// full screen and the foreground window did not change.
+  /// </summary>
+  public static void ShowWithoutActivating(IntPtr hWnd) {
+    var h = new Windows.Win32.Foundation.HWND(hWnd);
+    PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+  }
+
   public bool IsTheRightWindow(SwitcherWindowInfo info, Purpose purpose) {
     // JW Library creates several windows for dual monitor.
     //

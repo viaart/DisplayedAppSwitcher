@@ -241,6 +241,61 @@ public unsafe class Win32Helpers {
   }
   
   /// <summary>
+  /// Moves a hidden window without showing it, so that it comes back at the new place
+  /// whichever way it is shown next, by this application or by the one that owns it.
+  ///
+  /// A maximized window, which a full screen Zoom window is, has two positions: where it
+  /// is now, and where it goes when restored. Both are moved. Measured on a hidden
+  /// maximized window: SetWindowPos alone left the second one behind, and SW_RESTORE
+  /// brought the window back on the old monitor; SetWindowPlacement alone left the first
+  /// one behind, and SW_SHOW did.
+  /// </summary>
+  /// <param name="hWnd">Handle to the window to move, which should be hidden</param>
+  /// <param name="bounds">New position and size</param>
+  /// <returns>True if the window ended up at the given bounds, false otherwise</returns>
+  public static bool MoveHiddenWindow(IntPtr hWnd, Rectangle bounds) {
+    var h = new Windows.Win32.Foundation.HWND(hWnd);
+    var placement = new Windows.Win32.UI.WindowsAndMessaging.WINDOWPLACEMENT();
+    placement.length = (uint)System.Runtime.InteropServices.Marshal.SizeOf(placement);
+    if (!PInvoke.GetWindowPlacement(h, ref placement)) {
+      return false;
+    }
+
+    if (placement.showCmd != Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_SHOWNORMAL) {
+      placement.showCmd = Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_HIDE;
+      placement.rcNormalPosition.left = bounds.Left;
+      placement.rcNormalPosition.top = bounds.Top;
+      placement.rcNormalPosition.right = bounds.Right;
+      placement.rcNormalPosition.bottom = bounds.Bottom;
+      PInvoke.SetWindowPlacement(h, in placement);
+    }
+
+    // A minimized window only has the position set above.
+    if (PInvoke.IsIconic(h)) {
+      return true;
+    }
+
+    // Twice at most: a window that moves to a monitor with another scale resizes itself
+    // in response, and the second call, on the same monitor now, puts the size right.
+    for (int attempt = 0; attempt < 2; attempt++) {
+      PInvoke.SetWindowPos(
+        h,
+        new Windows.Win32.Foundation.HWND(),
+        bounds.X,
+        bounds.Y,
+        bounds.Width,
+        bounds.Height,
+        Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOZORDER |
+        Windows.Win32.UI.WindowsAndMessaging.SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+      );
+      if (GetWindowRect(hWnd) == bounds) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// <summary>
   /// Moves a window to fill the entire monitor (full screen positioning).
   /// </summary>
   /// <param name="hWnd">Handle to the window to move</param>

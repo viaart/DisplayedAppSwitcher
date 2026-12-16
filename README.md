@@ -46,9 +46,9 @@ Right-click the tray icon and navigate to the **Options** submenu to access addi
 
 ![Options submenu](Resources/Screenshots/new-features.png)
 
-* **Auto-position Secondary Zoom Window** - When enabled, automatically moves the secondary Zoom window to the secondary monitor if it appears on the wrong display. This is useful because Zoom's secondary window tends to appear on the primary monitor after starting or joining a meeting.
+* **Auto-position Secondary Zoom Window** - When enabled, automatically moves the secondary Zoom window to the secondary monitor if it appears on the wrong display. This is useful because Zoom's secondary window tends to appear on the primary monitor after starting or joining a meeting. While JW Library is selected, it also keeps the hidden Zoom window away from the secondary monitor, so Zoom does not bring it up there when a screen share stops.
 * **Auto-hide New Secondary Zoom Window** - When enabled, hides the secondary Zoom window whenever a new one appears, such as when a meeting starts, after a reconnect, or when Zoom restarts. While JW Library is selected it is also hidden every time Zoom brings it back, such as when a screen share stops, so it only stays up after you press `F10`. A small notification confirms the window was hidden.
-* **Auto-restore JW Library Secondary Window** - When enabled, brings JW Library's secondary window straight back if something minimizes it during a Zoom meeting, such as when a screen share starts or stops. It only acts while JW Library is the selected app, so `F10` still switches to Zoom as usual. A small notification confirms the window was restored.
+* **Auto-restore JW Library Secondary Window** - When enabled, brings JW Library's secondary window straight back if something minimizes it or empties it during a Zoom meeting, such as when a meeting starts or a screen share starts or stops. It only acts while JW Library is the selected app, so `F10` still switches to Zoom as usual. A small notification confirms the window was restored.
 
 ## Setup
 
@@ -103,7 +103,7 @@ An attempt to share screen with the hidden secondary Zoom window also helps, as 
 **Displayed App Switcher** is _not_ maintaining the state of the applications constantly, but instead only once during an actual request. This is to avoid too much meddling into the behavior of both applications.
 
 > [!WARNING]
-> The exceptions are two optional features. **Auto-hide New Secondary Zoom Window** is told by Windows the moment a Zoom meeting window appears, and also checks about twice a second. If the secondary window is on screen when it should not be, it performs the same switch `F9` performs. The window you bring up yourself with `F10` is left alone. **Auto-restore JW Library Secondary Window** is told by Windows whenever a window is minimized, and when it is JW Library's secondary window during a Zoom meeting, it performs that same `F9` switch.
+> The exceptions are three optional features, and both automatic ones also check about twice a second during a meeting. **Auto-hide New Secondary Zoom Window** is told by Windows the moment a Zoom meeting window appears, and also checks about twice a second. If the secondary window is on screen when it should not be, it performs the same switch `F9` performs. The window you bring up yourself with `F10` is left alone. **Auto-restore JW Library Secondary Window** is told by Windows whenever a window is minimized, and when it is JW Library's secondary window during a Zoom meeting, it performs that same `F9` switch. It also brings the window back when it finds it down without having been told, as described under How Auto-restoring Works. **Auto-position Secondary Zoom Window** checks about twice a second, while JW Library is selected, that the Zoom window it has hidden is not on the shared monitor.
 
 ## Still needed?
 
@@ -121,6 +121,7 @@ Ideally, Zoom will eventually address the secondary window jumping issue, and JW
 
 | Displayed App Switcher | JW Library        | Zoom Workspace |
 | ---------------------- | ----------------- | -------------- |
+| `v1.7.4`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
 | `v1.7.3`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
 | `v1.7.2`               | 15.10.9 (1008520) | 7.2.5 (51704)  |
 | `v1.6.0`               | 15.9.36 (893824)  | 7.1.8 (46825)  |
@@ -145,6 +146,14 @@ The following things could be done to improve the tool:
 
 ## Changelog
 
+- v1.7.4
+  - Keep the hidden secondary Zoom window off the shared screen. `F9` and automatic hiding now also move it to the screen with Zoom's main window, so if Zoom brings it back when a screen share stops, the audience does not see it. `F10` moves it back before showing it. This is part of **Auto-position Secondary Zoom Window**; with that option off, the window is not moved
+  - Keep it off the shared screen on slow computers too, where Zoom may still be arranging its windows while the window is being hidden and put it back there
+  - `F10` now puts Zoom on the shared screen even if JW Library was already minimized
+  - `F10` keeps JW Library on the shared screen until Zoom's window is in place, so the audience does not look at the desktop while Zoom is busy
+  - Bring JW Library back when it goes from the shared screen as a meeting starts. When Zoom makes its window on the shared screen the active one, Windows hides JW Library without minimizing it, which nothing noticed before; now automatic restoring brings it back, and so does `F9`. This restore takes the keyboard focus, because Windows only shows JW Library again once it is the active window
+  - Bring JW Library back when it is minimized just as a meeting starts, or was already minimized when the meeting started. Before, a minimize in the moment before Zoom marks the meeting as started was never undone
+  - Never take JW Library's hidden picture for its secondary window. On a computer whose main screen is 1920x1080 at 100% scaling this could happen whenever JW Library was minimized, and automatic restoring then did not bring it back
 - v1.7.3
   - Tell Zoom's two windows apart by what they contain instead of by their titles. It now works in any Zoom language, and Zoom's main window, the one with the meeting controls, is never shown, hidden or moved
   - `F10` gives the same result whenever it is pressed. Before a meeting it shows only the secondary Zoom window, and that window is no longer hidden when the meeting then starts. Before, `F10` at the wrong moment could bring up Zoom's main window and move it to the shared screen
@@ -213,6 +222,14 @@ Here's what happens when you press `F10` (switch to Zoom):
 
 This detection happens fresh every time you press `F10`, ensuring both applications always use the same "presentation" monitor without manual intervention.
 
+When you press `F9` (switch to JW Library), or when the tool hides Zoom's secondary window by itself, the window is also moved, while hidden, to the monitor with Zoom's main window. Zoom tends to bring its hidden secondary window back when a screen share stops. If it does, the window should appear on your own screen and not in front of the audience, where **Auto-hide New Secondary Zoom Window** then hides it again. If Zoom's main window is on the shared monitor itself, another monitor is used, the primary one first.
+
+On a slow or busy computer Zoom may still be arranging its windows at that moment and put the hidden window back on the shared monitor. While JW Library is selected the tool checks for that about twice a second and moves the window away again, up to five times in a row.
+
+`F10` moves the window back before showing it, and JW Library stays on the shared monitor until that is done.
+
+With the option switched off, the tool never moves Zoom's secondary window: `F9` only hides it, and `F10` shows it where it was.
+
 Take note of the following:
 
 * **Never minimize the main Zoom window**, otherwise the secondary Zoom window will also be restored from its hidden state when Zoom is asked to Exit Minimized Video - and this will cover the JW Library on the secondary screen. If that happened by accident, tap `F9` to return to a JW Library mode.
@@ -227,7 +244,7 @@ Zoom also brings back the secondary window it already has. In a real meeting it 
 
 The auto-hide feature watches for both. Windows tells it the moment a Zoom meeting window appears, and as a backstop it also looks about twice a second. When the secondary window is on screen and should not be, it makes the same switch as pressing `F9`, then shows a short notification.
 
-Running the full switch matters. Pressing `F10` to move to Zoom minimizes JW Library's secondary window, so simply hiding the Zoom window would leave the shared monitor showing the desktop. Instead the tool hides Zoom's secondary window and brings JW Library's secondary window back at the same time, as `F9` does. The one difference from `F9` is that the keyboard focus stays where you have it.
+Running the full switch matters. Pressing `F10` to move to Zoom minimizes JW Library's secondary window, so simply hiding the Zoom window would leave the shared monitor showing the desktop. Instead the tool hides Zoom's secondary window and brings JW Library's secondary window back at the same time, as `F9` does. The one difference from `F9` is that the keyboard focus stays where you have it. For the same reason, if Windows has hidden JW Library without minimizing it (see How Auto-restoring Works), auto-hiding leaves it to **Auto-restore JW Library Secondary Window**, since bringing it back then takes the keyboard focus.
 
 Two more details are worth knowing:
 
@@ -241,6 +258,12 @@ The notification never appears on the monitor that shows JW Library's secondary 
 On some computers JW Library's secondary window minimizes itself when a Zoom screen share starts, and sometimes again when it stops, leaving the shared monitor showing the desktop until someone taps `F9`. It does not happen on every computer, and it is not caused by this tool: the only time this tool minimizes JW Library is when you switch to Zoom.
 
 The auto-restore feature asks Windows to report every window that gets minimized. When JW Library's secondary window is one of them, the tool waits a tenth of a second, checks the window is still down, and then brings it back and hides Zoom's secondary window, as `F9` does, followed by a short notification. Unlike `F9` it does not take the keyboard focus, so it does not interrupt you while you are choosing what to share in Zoom.
+
+JW Library's window can also go from the screen without being minimized. Windows draws a frame for it and puts JW Library's picture inside. When a meeting starts, Zoom shows its secondary window on the shared monitor and makes it the active window, and Windows then hides JW Library's frame and takes the picture out, while the frame still counts as open. Nothing tells the tool about this, so during a meeting it also looks about twice a second. When JW Library has been hidden like this for more than a moment, it brings it back, and `F9` does the same.
+
+Windows only shows JW Library again once its window is made the active window, so this is the one case where automatic restoring takes the keyboard focus. It waits while Zoom's share picker is open, and after three tries it stops and shows a notification asking you to tap `F9`. Nothing else in the tool brings JW Library back in this case on its own, so with this option switched off, tap `F9`.
+
+The same check covers a minimize that comes just as a meeting starts. Zoom marks the meeting as started a moment after it shows its windows, and a minimize in between used to be passed over for good. It also means that if JW Library's window is minimized when a meeting starts, it is brought back then.
 
 It only acts when all of these are true:
 

@@ -88,6 +88,14 @@ public static class ZoomMeetingWindows {
   }
 
   /// <summary>
+  /// Zoom's main meeting window, the one with the meeting controls, on screen or not.
+  /// IntPtr.Zero if there is none, or while Zoom is still building it.
+  /// </summary>
+  public static IntPtr FindControlWindow() {
+    return MeetingWindows().Find(HasControlPanel);
+  }
+
+  /// <summary>
   /// Whether the window owns Zoom's control panel, which only the meeting control window
   /// does. A window without one is not necessarily the secondary window: the control
   /// window is without its panel while Zoom builds it.

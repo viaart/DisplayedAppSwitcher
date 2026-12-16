@@ -6,6 +6,21 @@ namespace DisplayedAppSwitcher;
 
 public class JWLibrarySwitcher : ISwitcher {
 
+  // JW Library is a Store app. Each of its windows is a frame that Windows draws, of the
+  // class below, with the app's own content inside it, a separate window of the second
+  // class. Windows takes the content out of the frame while the frame is minimized and puts
+  // it back when the frame is restored. Out of the frame, the content is a top level window
+  // of its own, hidden from view, with the same title.
+  private const string FrameClassName = "ApplicationFrameWindow";
+  private const string ContentClassName = "Windows.UI.Core.CoreWindow";
+
+  // Every restore leaves the frame up without its content for a moment, 0.1 to 0.2 s in a
+  // recording, before Windows puts the content back. Only longer than this counts as the
+  // content missing, so that a restore under way is never taken for one that went wrong.
+  private static readonly TimeSpan ContentOutSettle = TimeSpan.FromMilliseconds(400);
+  private static IntPtr contentOutWindow;
+  private static DateTime contentOutSince;
+
   /// <summary>
   /// Finds JW Library's secondary window, minimized or not, or IntPtr.Zero if there is none.
   /// </summary>
@@ -20,11 +35,84 @@ public class JWLibrarySwitcher : ISwitcher {
   }
 
   /// <summary>
-  /// Whether JW Library's secondary window is on screen: present, visible and not minimized.
+  /// The shared monitor: the one JW Library's secondary window is on, minimized or not.
+  /// Without that window, the monitor it was last seen on, or null if that is not known.
+  /// </summary>
+  public static MonitorInfo? FindSharedMonitor() {
+    var hWnd = FindSecondaryWindow();
+    return hWnd != IntPtr.Zero
+      ? MonitorService.GetMonitorFromWindow(hWnd)
+      : TargetMonitorTracker.JWLibraryTargetMonitor;
+  }
+
+  /// <summary>
+  /// Whether JW Library's secondary window is on screen: present, visible, not minimized,
+  /// and with its content in it.
   /// </summary>
   public static bool IsSecondaryWindowUp() {
-    var h = new Windows.Win32.Foundation.HWND(FindSecondaryWindow());
-    return !h.IsNull && PInvoke.IsWindowVisible(h) && !PInvoke.IsIconic(h);
+    var hWnd = FindSecondaryWindow();
+    var h = new Windows.Win32.Foundation.HWND(hWnd);
+    return !h.IsNull && PInvoke.IsWindowVisible(h) && !PInvoke.IsIconic(h) && !IsContentMissing(hWnd);
+  }
+
+  /// <summary>
+  /// Whether JW Library's secondary window exists but the audience does not see it: it is
+  /// minimized, or it is up with its content gone.
+  /// </summary>
+  public static bool IsSecondaryWindowDown() {
+    var hWnd = FindSecondaryWindow();
+    return hWnd != IntPtr.Zero
+      && (PInvoke.IsIconic(new Windows.Win32.Foundation.HWND(hWnd)) || IsContentMissing(hWnd));
+  }
+
+  /// <summary>
+  /// Whether the window is up, not minimized, but its content is out of it.
+  ///
+  /// Recorded on JW Library 15.10.9 and Zoom 7.2.5 as a meeting started: Zoom showed its
+  /// secondary window on the shared monitor and gave it the foreground, and within 50 to
+  /// 80 ms Windows hid JW Library's frame (cloaked by the shell) and took the content out,
+  /// although the frame was not minimized. Everything that looked at the frame took JW
+  /// Library to be up, and it stayed off the screen until F9, almost five minutes later
+  /// in one recording. Any captioned window exactly the size of the monitor, shown there
+  /// and given the foreground, does the same.
+  ///
+  /// Only reported when the content is actually found outside, so that a JW Library built
+  /// differently, without this frame, is never taken for one with its content missing, and
+  /// only once it has been out for longer than a restore takes. It is asked about on every
+  /// poll, so it answers yes within one or two polls.
+  /// </summary>
+  public static bool IsContentMissing(IntPtr hWnd) {
+    if (!IsContentOut(hWnd)) {
+      if (contentOutWindow == hWnd) {
+        contentOutWindow = IntPtr.Zero;
+      }
+      return false;
+    }
+    var now = DateTime.UtcNow;
+    if (contentOutWindow != hWnd) {
+      contentOutWindow = hWnd;
+      contentOutSince = now;
+    }
+    return now - contentOutSince >= ContentOutSettle;
+  }
+
+  /// <summary>
+  /// Whether the window is up, not minimized, and its content is outside it at this moment.
+  /// </summary>
+  private static bool IsContentOut(IntPtr hWnd) {
+    var h = new Windows.Win32.Foundation.HWND(hWnd);
+    if (h.IsNull || !PInvoke.IsWindowVisible(h) || PInvoke.IsIconic(h)
+        || PInvoke.FindWindowEx(h, Windows.Win32.Foundation.HWND.Null, ContentClassName, null as string) != IntPtr.Zero) {
+      return false;
+    }
+    var title = Win32Helpers.GetWindowInfo(hWnd).title;
+    foreach (var top in Win32Helpers.GetTopLevelWindows()) {
+      var info = Win32Helpers.GetWindowInfo(top);
+      if (info.className == ContentClassName && info.title == title) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// <summary>
@@ -44,12 +132,50 @@ public class JWLibrarySwitcher : ISwitcher {
   /// monitor. Measured on JW Library 15.10.9: a minimized second display came back
   /// full screen and the foreground window did not change.
   /// </summary>
-  public static void ShowWithoutActivating(IntPtr hWnd) {
+  /// <param name="bringBackHidden">
+  /// Whether to bring back a window that Windows has hidden without minimizing it, which takes
+  /// the keyboard focus (see BringContentBack). Only automatic restoring asks for that, so that
+  /// taking the focus stays behind its option, its wait for Zoom's share picker and its limit.
+  /// Otherwise such a window is left as it is.
+  /// </param>
+  public static void ShowWithoutActivating(IntPtr hWnd, bool bringBackHidden) {
     var h = new Windows.Win32.Foundation.HWND(hWnd);
+    if (IsContentMissing(hWnd)) {
+      if (bringBackHidden) {
+        BringContentBack(hWnd);
+      }
+      return;
+    }
     PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
   }
 
+  /// <summary>
+  /// Brings back a window that is up without its content: minimizes it and restores it, which
+  /// activates it. This takes the keyboard focus, which nothing else here does.
+  ///
+  /// Windows only shows the frame again and puts the content back in when the window is
+  /// activated. Tried on the hidden frame, on JW Library 15.10.9: restoring it, and
+  /// minimizing it and restoring it without activating it, both left it hidden, live in a
+  /// meeting as well; minimizing it and restoring it with SW_RESTORE brought it back, and so
+  /// did F9. Handing the foreground back afterwards was refused.
+  /// </summary>
+  private static void BringContentBack(IntPtr hWnd) {
+    System.Diagnostics.Debug.WriteLine($"JW Library secondary window 0x{hWnd:X} is up without its content, bringing it back");
+    var h = new Windows.Win32.Foundation.HWND(hWnd);
+    PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_MINIMIZE);
+    PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_RESTORE);
+  }
+
   public bool IsTheRightWindow(SwitcherWindowInfo info, Purpose purpose) {
+    // Only the frame. While the frame is minimized its content is a top level window with
+    // the same title and no title bar, and where it happens to fill a monitor exactly, as
+    // it would on a 1920x1080 primary monitor at 100% scaling, the checks below took it for
+    // the secondary window. The frame was then never seen as minimized, and nothing
+    // brought it back.
+    if (info.className != FrameClassName) {
+      return false;
+    }
+
     // JW Library creates several windows for dual monitor.
     //
     // Both windows have the same class "ApplicationFrameWindow".
@@ -173,7 +299,12 @@ public class JWLibrarySwitcher : ISwitcher {
 
   public void SwitchTo(IntPtr hWnd) {
     var h = new Windows.Win32.Foundation.HWND(hWnd);
-    
+
+    // F9 is asked for by hand, so the content is brought back if it is out at this moment,
+    // without waiting to see whether it comes back by itself.
+    if (IsContentOut(hWnd)) {
+      BringContentBack(hWnd);
+    }
     PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_RESTORE);
     PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_SHOW);
     PInvoke.SetForegroundWindow(h);

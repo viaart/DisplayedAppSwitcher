@@ -141,10 +141,7 @@ public sealed class AutoHideNotificationForm : Form {
     // a restart, and when F10 found JW Library already minimized; falling back to the
     // primary screen then would put the popup on the audience's screen wherever the
     // shared monitor is the primary one.
-    var jwLibraryWindow = JWLibrarySwitcher.FindSecondaryWindow();
-    var sharedMonitor = jwLibraryWindow != IntPtr.Zero
-      ? Services.MonitorService.GetMonitorFromWindow(jwLibraryWindow)
-      : TargetMonitorTracker.JWLibraryTargetMonitor;
+    var sharedMonitor = JWLibrarySwitcher.FindSharedMonitor();
     if (sharedMonitor == null || primary.Bounds != sharedMonitor.Bounds) {
       return primary;
     }

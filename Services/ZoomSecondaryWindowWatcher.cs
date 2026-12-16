@@ -71,6 +71,11 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
   /// </summary>
   public event EventHandler? NewSecondaryWindowDetected;
 
+  /// <summary>
+  /// Raised on every poll, whether or not auto-hiding is on.
+  /// </summary>
+  public event EventHandler? Polled;
+
   public ZoomSecondaryWindowWatcher(int pollIntervalMilliseconds = 500) {
     timer = new System.Windows.Forms.Timer {
       Interval = pollIntervalMilliseconds
@@ -130,6 +135,7 @@ public sealed class ZoomSecondaryWindowWatcher : IDisposable {
 
   private void OnTick(object? sender, EventArgs e) {
     Check();
+    Polled?.Invoke(this, EventArgs.Empty);
   }
 
   private void OnWinEvent(HWINEVENTHOOK hWinEventHook, uint @event, HWND hwnd,

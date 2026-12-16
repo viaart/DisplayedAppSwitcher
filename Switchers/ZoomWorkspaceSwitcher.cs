@@ -4,6 +4,17 @@ using static System.Windows.Forms.VisualStyles.VisualStyleElement;
 
 namespace DisplayedAppSwitcher;
 public class ZoomWorkspaceSwitcher : ISwitcher {
+
+  // The shared monitor at the time the secondary window was last parked. It is the way
+  // back for F10 when JW Library has been closed since and cannot be asked any more.
+  private MonitorInfo? sharedMonitorWhenParked;
+
+  // The window this application hid last, and how many times it has been parked again
+  // since. The limit is there so that this never turns into a tug of war with Zoom.
+  private const int MaxParkedAgain = 5;
+  private IntPtr hiddenWindow = IntPtr.Zero;
+  private int parkedAgain;
+
   public bool IsTheRightWindow(SwitcherWindowInfo info, Purpose purpose) {
     // Zoom's secondary (dual monitor) window, with or without a meeting running.
     //
@@ -80,17 +91,10 @@ public class ZoomWorkspaceSwitcher : ISwitcher {
         return;
       }
 
-      // Get the target monitor from JW Library detection
-      var targetMonitor = TargetMonitorTracker.JWLibraryTargetMonitor;
-
       // If we cannot find the JW Library secondary window location, do nothing
+      var targetMonitor = FindTargetMonitor();
       if (targetMonitor == null) {
-        System.Diagnostics.Debug.WriteLine("Target monitor is NULL - no JW Library location stored");
-        return;
-      }
-
-      if (!TargetMonitorTracker.IsTargetMonitorValid()) {
-        System.Diagnostics.Debug.WriteLine("Target monitor is EXPIRED");
+        System.Diagnostics.Debug.WriteLine("Target monitor is NULL - no JW Library location known");
         return;
       }
 
@@ -118,6 +122,157 @@ public class ZoomWorkspaceSwitcher : ISwitcher {
       System.Diagnostics.Debug.WriteLine($"Error in auto-positioning: {ex.Message}");
       // Don't throw - this is not critical functionality, should gracefully fall back
     }
+  }
+
+  /// <summary>
+  /// The monitor F10 shows Zoom on.
+  ///
+  /// Normally that is the one recorded a moment ago, when this switch minimized JW
+  /// Library. Nothing is recorded when JW Library was already minimized, or is closed.
+  /// The window used to be left where it was then, which is no longer an option: it is
+  /// parked on the operator's screen.
+  /// </summary>
+  private MonitorInfo? FindTargetMonitor() {
+    if (TargetMonitorTracker.IsTargetMonitorValid()) {
+      return TargetMonitorTracker.JWLibraryTargetMonitor;
+    }
+    var monitor = JWLibrarySwitcher.FindSharedMonitor() ?? sharedMonitorWhenParked;
+    // The remembered one may have been unplugged or rearranged since.
+    return monitor != null && Screen.AllScreens.Any(s => s.Bounds == monitor.Bounds) ? monitor : null;
+  }
+
+  /// <summary>
+  /// Brings the secondary window back from where it was parked while it is still hidden,
+  /// so it does not flash up on the operator's screen when it is shown.
+  ///
+  /// To be called before JW Library is minimized. Each move waits until Zoom has handled
+  /// it, and with JW Library already down the audience would look at the desktop for that
+  /// long: about 2 s instead of 0.5 s with a test window that took 400 ms per move.
+  /// </summary>
+  public void PrepareToShow() {
+    try {
+      if (!SettingsManager.GetAutoPositionEnabled()) {
+        return;
+      }
+      foreach (var hWnd in ZoomMeetingWindows.FindSecondaryWindows()) {
+        if (PInvoke.IsWindowVisible(new Windows.Win32.Foundation.HWND(hWnd))) {
+          continue;
+        }
+        var targetMonitor = FindTargetMonitor();
+        if (targetMonitor != null && !IsWindowCorrectlyPositioned(Win32Helpers.GetWindowRect(hWnd), targetMonitor)) {
+          Win32Helpers.MoveHiddenWindow(hWnd, targetMonitor.Bounds);
+        }
+      }
+    } catch (Exception ex) {
+      // ApplyAutoPositioning still moves the window once it is shown.
+      System.Diagnostics.Debug.WriteLine($"Error moving the hidden Zoom window back: {ex.Message}");
+    }
+  }
+
+  /// <summary>
+  /// Parks the window this application hid once more if it is on the shared monitor after
+  /// all. Called regularly while JW Library is selected.
+  ///
+  /// Parking once is not enough when the timing is unlucky, which a slow PC makes likely.
+  /// The hide can land in the middle of Zoom's own sequence, and Zoom then carries on and
+  /// positions the window after it was parked. Or JW Library's window could not be
+  /// recognized at that moment, so the shared monitor was not known. Either way the window
+  /// is hidden, but the next time Zoom shows it, it would be in front of the audience.
+  /// </summary>
+  public void KeepParked() {
+    try {
+      if (hiddenWindow == IntPtr.Zero
+          || parkedAgain >= MaxParkedAgain
+          || !SettingsManager.GetAutoPositionEnabled()
+          || PInvoke.IsWindowVisible(new Windows.Win32.Foundation.HWND(hiddenWindow))
+          || !ZoomMeetingWindows.FindSecondaryWindows().Contains(hiddenWindow)) {
+        return;
+      }
+      var sharedMonitor = JWLibrarySwitcher.FindSharedMonitor();
+      var currentMonitor = MonitorService.GetMonitorFromWindow(hiddenWindow);
+      if (sharedMonitor == null || currentMonitor == null || currentMonitor.Handle != sharedMonitor.Handle) {
+        return;
+      }
+      parkedAgain++;
+      System.Diagnostics.Debug.WriteLine($"Hidden Zoom window is on the shared monitor, parking it again ({parkedAgain})");
+      ParkOffSharedMonitor(hiddenWindow);
+    } catch (Exception ex) {
+      System.Diagnostics.Debug.WriteLine($"Error keeping the Zoom window parked: {ex.Message}");
+    }
+  }
+
+  /// <summary>
+  /// Moves the hidden secondary window off the shared monitor, to the one with Zoom's
+  /// main window.
+  ///
+  /// Zoom shows its hidden secondary window again when a screen share stops, apparently at
+  /// the place the window has at that moment. Left on the shared monitor, it appeared in
+  /// front of the audience until it was hidden again. Tried on a PC that had the problem:
+  /// with the window on the same screen as Zoom's main window, stopping a share did not
+  /// disturb the shared screen.
+  ///
+  /// Only done while auto-positioning is on. That is what brings the window back on F10,
+  /// and with the option off this application never moves Zoom's window.
+  /// </summary>
+  private void ParkOffSharedMonitor(IntPtr hWnd) {
+    try {
+      if (!SettingsManager.GetAutoPositionEnabled()) {
+        return;
+      }
+      var sharedMonitor = JWLibrarySwitcher.FindSharedMonitor();
+      var currentMonitor = MonitorService.GetMonitorFromWindow(hWnd);
+      if (sharedMonitor == null || currentMonitor == null) {
+        return;
+      }
+      var safeMonitor = ChooseSafeMonitor(sharedMonitor, currentMonitor);
+      if (safeMonitor == null) {
+        System.Diagnostics.Debug.WriteLine("No other monitor to park the Zoom window on");
+        return;
+      }
+      sharedMonitorWhenParked = sharedMonitor;
+      // A maximized window may still have its restored position on the shared monitor, for
+      // example after Zoom itself moved it here, so that one is moved in any case.
+      if (safeMonitor.Handle == currentMonitor.Handle && !Win32Helpers.IsWindowMaximized(hWnd)) {
+        return;
+      }
+
+      // The size is kept where it fits, so Zoom has the least to lay out again on F10.
+      // A minimized window has no useful size of its own, and it only adapts to the scale
+      // of the new monitor when it is restored. Half the monitor leaves room for that;
+      // a larger size grew past the edge and onto the shared monitor in a test.
+      var area = safeMonitor.WorkArea;
+      var size = PInvoke.IsIconic(new Windows.Win32.Foundation.HWND(hWnd))
+        ? area.Size / 2
+        : Win32Helpers.GetWindowRect(hWnd).Size;
+      var parked = new System.Drawing.Rectangle(area.Location,
+        new System.Drawing.Size(Math.Min(size.Width, area.Width), Math.Min(size.Height, area.Height)));
+      bool moved = Win32Helpers.MoveHiddenWindow(hWnd, parked);
+      System.Diagnostics.Debug.WriteLine($"Parked Zoom window 0x{hWnd:X} at {parked}: {moved}");
+    } catch (Exception ex) {
+      // The window is hidden already, which is what matters most.
+      System.Diagnostics.Debug.WriteLine($"Error parking the Zoom window: {ex.Message}");
+    }
+  }
+
+  /// <summary>
+  /// The monitor with Zoom's main window, unless that is the shared one. Zoom's main window
+  /// has been seen on the shared monitor around a screen share; then the window stays where
+  /// it is if that is off the shared monitor, and otherwise goes to the primary monitor, or
+  /// to any other. Null if the shared monitor is the only one.
+  /// </summary>
+  private static MonitorInfo? ChooseSafeMonitor(MonitorInfo sharedMonitor, MonitorInfo currentMonitor) {
+    var zoomMonitor = MonitorService.GetMonitorFromWindow(ZoomMeetingWindows.FindControlWindow());
+    if (zoomMonitor != null && zoomMonitor.Handle != sharedMonitor.Handle) {
+      return zoomMonitor;
+    }
+    if (currentMonitor.Handle != sharedMonitor.Handle) {
+      return currentMonitor;
+    }
+    MonitorService.InvalidateCache();
+    return MonitorService.GetAllMonitors()
+      .Where(m => m.Handle != sharedMonitor.Handle)
+      .OrderByDescending(m => m.IsPrimary)
+      .FirstOrDefault();
   }
 
   /// <summary>
@@ -160,6 +315,11 @@ public class ZoomWorkspaceSwitcher : ISwitcher {
     // 
     var h = new Windows.Win32.Foundation.HWND(hWnd);
     PInvoke.ShowWindow(h, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_HIDE);
+
+    // Hidden first, so the audience does not see it move.
+    hiddenWindow = hWnd;
+    parkedAgain = 0;
+    ParkOffSharedMonitor(hWnd);
   }
 
   public void OtherSwitchedAfter(IntPtr hWnd) {
